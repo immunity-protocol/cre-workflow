@@ -21,7 +21,14 @@ import {
 } from "@chainlink/cre-sdk";
 import { z } from "zod";
 import { parseAbi, decodeEventLog, keccak256, toBytes } from "viem";
-import { fetchPublicEnvelope, summarizeEnvelope } from "./evidence";
+import {
+  fetchPublicEnvelope,
+  summarizeEnvelope,
+  readContextHash,
+  fetchEncryptedContext,
+  hasEncryptedContext,
+} from "./evidence";
+import { decryptAsOracle } from "./crypto";
 import type { Hex32 } from "./cid";
 
 export const configSchema = z.object({
@@ -67,8 +74,23 @@ export const onVerdictRequested = (runtime: Runtime<Config>, log: EVMLog): strin
   let bundle = summarizeEnvelope(envelope);
   runtime.log(`evidence fetched: ${envelope.immId ?? "?"} (${envelope.reasonSummary?.slice(0, 80)}…)`);
 
-  // (decrypt → jury → tally → report wired in subsequent steps)
-  return `fetched evidence for antibodyId=${antibodyId}; bundle ${bundle.length} bytes`;
+  // Step 3 — decrypt the sensitive context in-TEE with the Vault DON oracle key.
+  // Nobody outside the enclave holds ORACLE_PRIVATE_KEY, so this plaintext only
+  // ever exists inside the TEE. Antibodies without an encrypted context (zero
+  // contextHash) are juried on the public envelope alone.
+  const contextHash = readContextHash(runtime, antibodyId as Hex32);
+  if (hasEncryptedContext(contextHash)) {
+    const oraclePriv = runtime.getSecret({ id: "ORACLE_PRIVATE_KEY" }).result().value;
+    const encrypted = fetchEncryptedContext(runtime, contextHash);
+    const context = decryptAsOracle(encrypted, oraclePriv);
+    bundle += `\n\nSENSITIVE_CONTEXT (decrypted in-TEE):\n${context}`;
+    runtime.log(`decrypted sensitive context in-TEE (${context.length} bytes)`);
+  } else {
+    runtime.log("no encrypted context (zero contextHash); jurying on public envelope");
+  }
+
+  // (jury → tally → report wired in subsequent steps)
+  return `assembled bundle for antibodyId=${antibodyId}; ${bundle.length} bytes`;
 };
 
 export function initWorkflow(config: Config) {
