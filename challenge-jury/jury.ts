@@ -28,7 +28,10 @@ export interface Vote {
   reasoning: string;
 }
 
-const CLAUDE_MODEL = "claude-sonnet-4-6";
+// Must be a prefill-capable model: the jury forces JSON via an assistant `{`
+// prefill, which claude-sonnet-4-6 rejects ("does not support assistant message
+// prefill"). Haiku 4.5 supports it and is proven end-to-end.
+const CLAUDE_MODEL = "claude-haiku-4-5-20251001";
 const GPT_MODEL = "gpt-4o";
 const GEMINI_MODEL = "gemini-2.0-flash";
 
