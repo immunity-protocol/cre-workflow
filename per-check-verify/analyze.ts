@@ -18,7 +18,9 @@ import { ConfidentialHTTPClient, ok, json, type Runtime } from "@chainlink/cre-s
 import { CLASSIFY_SYSTEM, buildUserContent } from "./prompt";
 import type { Config } from "./workflow";
 
-const CLAUDE_MODEL = "claude-sonnet-4-6";
+// Haiku for the per-check screen: fast + cheap (~$0.002/call) so each check is
+// profitable at the 0.01 fee. Sonnet/diverse-model is reserved for the jury.
+const CLAUDE_MODEL = "claude-haiku-4-5-20251001";
 
 /** The structured per-check verdict — exactly the on-chain sink's report fields. */
 export interface Verdict {
