@@ -21,11 +21,15 @@ import {
 } from "@chainlink/cre-sdk";
 import { z } from "zod";
 import { parseAbi, decodeEventLog, keccak256, toBytes } from "viem";
+import { fetchPublicEnvelope, summarizeEnvelope } from "./evidence";
+import type { Hex32 } from "./cid";
 
 export const configSchema = z.object({
   chainSelectorName: z.string(),
   // ChallengeManager — emits VerdictRequested; the log trigger source.
   challengeManagerAddress: z.string(),
+  // ImmunityRegistry — read getAntibody(antibodyId) for the contextHash anchor.
+  registryAddress: z.string(),
   // CREVerdictReceiver — the writeReport target (onReport decodes the tally).
   creReceiverAddress: z.string(),
   // Lighthouse IPFS gateway base, e.g. https://gateway.lighthouse.storage/ipfs/
@@ -58,8 +62,13 @@ export const onVerdictRequested = (runtime: Runtime<Config>, log: EVMLog): strin
   };
   runtime.log(`VerdictRequested antibodyId=${antibodyId} evidenceCid=${evidenceCid}`);
 
-  // (fetch → decrypt → jury → tally → report wired in subsequent steps)
-  return `decoded antibodyId=${antibodyId}`;
+  // Step 2 — reconstruct the Lighthouse CID and fetch the public evidence envelope.
+  const envelope = fetchPublicEnvelope(runtime, evidenceCid as Hex32);
+  let bundle = summarizeEnvelope(envelope);
+  runtime.log(`evidence fetched: ${envelope.immId ?? "?"} (${envelope.reasonSummary?.slice(0, 80)}…)`);
+
+  // (decrypt → jury → tally → report wired in subsequent steps)
+  return `fetched evidence for antibodyId=${antibodyId}; bundle ${bundle.length} bytes`;
 };
 
 export function initWorkflow(config: Config) {
