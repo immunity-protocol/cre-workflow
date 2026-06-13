@@ -30,6 +30,7 @@ export interface Vote {
 
 const CLAUDE_MODEL = "claude-sonnet-4-6";
 const GPT_MODEL = "gpt-4o";
+const GEMINI_MODEL = "gemini-2.0-flash";
 
 /** Normalize a model's raw JSON into a Vote; anything off-schema abstains. */
 function toVote(model: string, raw: unknown): Vote {
@@ -125,5 +126,43 @@ export function evaluateGpt(runtime: Runtime<Config>, bundle: string): Vote {
     return vote;
   } catch {
     return abstain(GPT_MODEL, "parse failure");
+  }
+}
+
+/** Gemini (Google Generative Language) — `responseMimeType: application/json` forces JSON. */
+export function evaluateGemini(runtime: Runtime<Config>, bundle: string): Vote {
+  const conf = new ConfidentialHTTPClient();
+  const res = conf
+    .sendRequest(runtime, {
+      request: {
+        url: `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+        method: "POST",
+        multiHeaders: {
+          "x-goog-api-key": { values: ["{{.GEMINI_API_KEY}}"] },
+          "content-type": { values: ["application/json"] },
+        },
+        bodyString: JSON.stringify({
+          systemInstruction: { parts: [{ text: JURY_SYSTEM }] },
+          contents: [{ role: "user", parts: [{ text: buildUserContent(bundle) }] }],
+          generationConfig: { responseMimeType: "application/json", maxOutputTokens: 512 },
+        }),
+      },
+      vaultDonSecrets: [{ key: "GEMINI_API_KEY" }],
+    })
+    .result();
+
+  if (!ok(res)) {
+    runtime.log(`gemini error status ${res.statusCode}; abstaining`);
+    return abstain(GEMINI_MODEL, `api error ${res.statusCode}`);
+  }
+  try {
+    const body = json(res) as {
+      candidates: Array<{ content: { parts: Array<{ text: string }> } }>;
+    };
+    const vote = toVote(GEMINI_MODEL, JSON.parse(body.candidates[0].content.parts[0].text));
+    runtime.log(`gemini verdict=${vote.verdict} confidence=${vote.confidence}`);
+    return vote;
+  } catch {
+    return abstain(GEMINI_MODEL, "parse failure");
   }
 }
