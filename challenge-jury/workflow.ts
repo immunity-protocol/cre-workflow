@@ -16,11 +16,19 @@ import {
   handler,
   bytesToHex,
   hexToBase64,
+  prepareReportRequest,
   type Runtime,
   type EVMLog,
 } from "@chainlink/cre-sdk";
 import { z } from "zod";
-import { parseAbi, decodeEventLog, keccak256, toBytes } from "viem";
+import {
+  parseAbi,
+  decodeEventLog,
+  encodeAbiParameters,
+  parseAbiParameters,
+  keccak256,
+  toBytes,
+} from "viem";
 import {
   fetchPublicEnvelope,
   summarizeEnvelope,
@@ -98,8 +106,34 @@ export const onVerdictRequested = (runtime: Runtime<Config>, log: EVMLog): strin
     `jury tally: validVotes=${t.validVotes} invalidVotes=${t.invalidVotes} abstained=${abstained}`,
   );
 
-  // (report write wired in the next step)
-  return `tally validVotes=${t.validVotes} invalidVotes=${t.invalidVotes}`;
+  // Step 6 — encode + write the attested report. The shape MUST match
+  // CREVerdictReceiver.onReport: abi.decode(report, (bytes32, uint16, uint16)).
+  const net = getNetwork({
+    chainFamily: "evm",
+    chainSelectorName: runtime.config.chainSelectorName,
+    isTestnet: true,
+  });
+  if (!net) throw new Error(`network not found: ${runtime.config.chainSelectorName}`);
+  const evm = new EVMClient(net.chainSelector.selector);
+
+  const report = encodeAbiParameters(parseAbiParameters("bytes32, uint16, uint16"), [
+    antibodyId,
+    t.invalidVotes,
+    t.validVotes,
+  ]);
+  const signed = runtime.report(prepareReportRequest(report)).result();
+  const write = evm
+    .writeReport(runtime, {
+      receiver: runtime.config.creReceiverAddress as `0x${string}`,
+      report: signed,
+      gasConfig: { gasLimit: "300000" },
+    })
+    .result();
+  runtime.log(
+    `verdict written: status=${write.txStatus} tx=${write.txHash ? bytesToHex(write.txHash) : "N/A"}`,
+  );
+
+  return `verdict antibodyId=${antibodyId} validVotes=${t.validVotes} invalidVotes=${t.invalidVotes}`;
 };
 
 export function initWorkflow(config: Config) {
