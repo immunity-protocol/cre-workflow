@@ -70,7 +70,7 @@ export function analyze(runtime: Runtime<Config>, bundle: string): Verdict {
         },
         bodyString: JSON.stringify({
           model: CLAUDE_MODEL,
-          max_tokens: 400,
+          max_tokens: 512,
           system: CLASSIFY_SYSTEM,
           messages: [
             { role: "user", content: buildUserContent(bundle) },
