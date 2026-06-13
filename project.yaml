@@ -1,0 +1,9 @@
+# ==========================================================================
+# CRE PROJECT SETTINGS FILE
+# ==========================================================================
+# Testnet has no `cre workflow deploy`; you SIMULATE (with --broadcast to write
+# on-chain). Base Sepolia (84532) is the Immunity testnet target.
+staging-settings:
+  rpcs:
+    - chain-name: ethereum-testnet-sepolia-base-1
+      url: https://sepolia.base.org
