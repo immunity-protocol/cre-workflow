@@ -1,7 +1,7 @@
 {
   "chainSelectorName": "ethereum-testnet-sepolia-base-1",
-  "challengeManagerAddress": "0xe83525cA155e3f285Cc58f91cB1120338ecb2417",
-  "registryAddress": "0xdB155c21D26b917294BF0e2A1E46C9A14361BF44",
-  "creReceiverAddress": "0xA3FD7E9E7dDc32A25441b93F34AaEcEbE0304485",
+  "challengeManagerAddress": "0xc71c354fFf57652A64b214F654E1A68c7f3cef79",
+  "registryAddress": "0x9bD765E191e186679252467Ebbc1D389a59E04B8",
+  "creReceiverAddress": "0xC310cC70DD112339550C987D4Df00407B9077aE3",
   "lighthouseGateway": "https://gateway.lighthouse.storage/ipfs/"
 }
