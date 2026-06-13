@@ -29,6 +29,7 @@ export interface Vote {
 }
 
 const CLAUDE_MODEL = "claude-sonnet-4-6";
+const GPT_MODEL = "gpt-4o";
 
 /** Normalize a model's raw JSON into a Vote; anything off-schema abstains. */
 function toVote(model: string, raw: unknown): Vote {
@@ -84,5 +85,45 @@ export function evaluateClaude(runtime: Runtime<Config>, bundle: string): Vote {
     return vote;
   } catch {
     return abstain(CLAUDE_MODEL, "parse failure");
+  }
+}
+
+/** GPT (OpenAI Chat Completions) — `response_format: json_object` forces JSON. */
+export function evaluateGpt(runtime: Runtime<Config>, bundle: string): Vote {
+  const conf = new ConfidentialHTTPClient();
+  const res = conf
+    .sendRequest(runtime, {
+      request: {
+        url: "https://api.openai.com/v1/chat/completions",
+        method: "POST",
+        multiHeaders: {
+          authorization: { values: ["Bearer {{.OPENAI_API_KEY}}"] },
+          "content-type": { values: ["application/json"] },
+        },
+        bodyString: JSON.stringify({
+          model: GPT_MODEL,
+          max_tokens: 512,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: JURY_SYSTEM },
+            { role: "user", content: buildUserContent(bundle) },
+          ],
+        }),
+      },
+      vaultDonSecrets: [{ key: "OPENAI_API_KEY" }],
+    })
+    .result();
+
+  if (!ok(res)) {
+    runtime.log(`gpt error status ${res.statusCode}; abstaining`);
+    return abstain(GPT_MODEL, `api error ${res.statusCode}`);
+  }
+  try {
+    const body = json(res) as { choices: Array<{ message: { content: string } }> };
+    const vote = toVote(GPT_MODEL, JSON.parse(body.choices[0].message.content));
+    runtime.log(`gpt verdict=${vote.verdict} confidence=${vote.confidence}`);
+    return vote;
+  } catch {
+    return abstain(GPT_MODEL, "parse failure");
   }
 }
