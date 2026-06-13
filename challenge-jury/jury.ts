@@ -33,7 +33,7 @@ export interface Vote {
 // prefill"). Haiku 4.5 supports it and is proven end-to-end.
 const CLAUDE_MODEL = "claude-haiku-4-5-20251001";
 const GPT_MODEL = "gpt-4o";
-const GEMINI_MODEL = "gemini-2.0-flash";
+const GEMINI_MODEL = "gemini-2.5-flash";
 
 export interface Tally {
   /** models voting the antibody is a false positive. */
