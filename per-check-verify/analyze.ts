@@ -1,16 +1,18 @@
 /**
- * Per-check Tier-3 analyzer — a single Claude evaluation via Confidential HTTP.
+ * Per-check Tier-3 analyzer — a SINGLE Claude evaluation via Confidential HTTP.
  *
- * Mirrors the PROVEN `enshell-cre-workflow/firewall-analyzer` `analyzeWithClaude`
- * (same toolchain: Confidential HTTP + Vault DON secret + `{` prefill to force
- * JSON), but emits the Immunity NOVEL-ACTION verdict shape the SDK's
- * `parseVerdict` (`tee/parse.ts`) consumes.
+ * Per-check is single-model (the jury is the diverse-model panel — kept
+ * separate). Mirrors the PROVEN `enshell-cre-workflow/firewall-analyzer`
+ * `analyzeWithClaude` (same toolchain: Confidential HTTP + Vault DON secret +
+ * `{` prefill to force JSON) and the sibling jury's transport, but emits the
+ * SIMPLE per-check verdict the on-chain `NovelVerification` sink consumes:
+ * `{ verdict, confidence, severity }`.
  *
  * The API key is injected in-enclave via the `{{.ANTHROPIC_API_KEY}}` header
  * template + `vaultDonSecrets` — never read into JS (that would defeat the
- * secure channel). Fail-safe: an API error or unparseable response returns a
- * SUSPICIOUS verdict (never silently BENIGN) so the SDK's verify path stays
- * fail-closed — a model outage escalates, it never allows.
+ * secure channel). Fail-closed: an API error or unparseable response returns a
+ * SUSPICIOUS verdict (never silently BENIGN) so a model outage escalates, it
+ * never allows.
  */
 import { ConfidentialHTTPClient, ok, json, type Runtime } from "@chainlink/cre-sdk";
 import { CLASSIFY_SYSTEM, buildUserContent } from "./prompt";
@@ -18,25 +20,19 @@ import type { Config } from "./workflow";
 
 const CLAUDE_MODEL = "claude-sonnet-4-6";
 
-/** The structured verdict — field-for-field the SDK's `RawVerdict`. */
+/** The structured per-check verdict — exactly the on-chain sink's report fields. */
 export interface Verdict {
-  verdict: "MALICIOUS" | "SUSPICIOUS" | "BENIGN";
-  abType: "ADDRESS" | "CALL_PATTERN" | "BYTECODE" | "GRAPH" | "SEMANTIC";
-  flavor: "COUNTERPARTY" | "MANIPULATION" | "PROMPT_INJECTION" | null;
+  verdict: "BENIGN" | "SUSPICIOUS" | "MALICIOUS";
   confidence: number;
   severity: number;
-  marker: string | null;
   reasoning: string;
 }
 
-/** Fail-safe verdict: SUSPICIOUS (the SDK escalates), never a silent BENIGN. */
+/** Fail-closed verdict: SUSPICIOUS (escalate), never a silent BENIGN. */
 const escalate = (why: string): Verdict => ({
   verdict: "SUSPICIOUS",
-  abType: "SEMANTIC",
-  flavor: null,
   confidence: 0,
   severity: 0,
-  marker: null,
   reasoning: why,
 });
 
@@ -44,38 +40,17 @@ const escalate = (why: string): Verdict => ({
 function toVerdict(raw: unknown): Verdict {
   const o = (raw ?? {}) as Record<string, unknown>;
   const verdict = String(o.verdict ?? "").toUpperCase();
-  if (verdict !== "MALICIOUS" && verdict !== "SUSPICIOUS" && verdict !== "BENIGN") {
+  if (verdict !== "BENIGN" && verdict !== "SUSPICIOUS" && verdict !== "MALICIOUS") {
     return escalate("off-schema verdict");
   }
-  const abTypeRaw = String(o.abType ?? "").toUpperCase();
-  const abType = (
-    ["ADDRESS", "CALL_PATTERN", "BYTECODE", "GRAPH", "SEMANTIC"].includes(abTypeRaw)
-      ? abTypeRaw
-      : "SEMANTIC"
-  ) as Verdict["abType"];
-  const flavorRaw = o.flavor == null ? null : String(o.flavor).toUpperCase();
-  const flavor = (
-    abType === "SEMANTIC" &&
-    flavorRaw &&
-    ["COUNTERPARTY", "MANIPULATION", "PROMPT_INJECTION"].includes(flavorRaw)
-      ? flavorRaw
-      : null
-  ) as Verdict["flavor"];
   const clamp = (v: unknown): number => {
     const n = Number(v);
     return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.floor(n))) : 0;
   };
-  const marker =
-    abType === "SEMANTIC" && typeof o.marker === "string" && o.marker.trim().length > 0
-      ? o.marker
-      : null;
   return {
     verdict: verdict as Verdict["verdict"],
-    abType,
-    flavor,
     confidence: clamp(o.confidence),
     severity: clamp(o.severity),
-    marker,
     reasoning: String(o.reasoning ?? "").slice(0, 600),
   };
 }
@@ -95,7 +70,7 @@ export function analyze(runtime: Runtime<Config>, bundle: string): Verdict {
         },
         bodyString: JSON.stringify({
           model: CLAUDE_MODEL,
-          max_tokens: 700,
+          max_tokens: 400,
           system: CLASSIFY_SYSTEM,
           messages: [
             { role: "user", content: buildUserContent(bundle) },
@@ -115,7 +90,7 @@ export function analyze(runtime: Runtime<Config>, bundle: string): Verdict {
     const body = json(res) as { content: Array<{ text: string }> };
     const verdict = toVerdict(JSON.parse("{" + body.content[0].text));
     runtime.log(
-      `verdict=${verdict.verdict} abType=${verdict.abType} confidence=${verdict.confidence} severity=${verdict.severity}`,
+      `verdict=${verdict.verdict} confidence=${verdict.confidence} severity=${verdict.severity}`,
     );
     return verdict;
   } catch {
