@@ -32,6 +32,25 @@ const CLAUDE_MODEL = "claude-sonnet-4-6";
 const GPT_MODEL = "gpt-4o";
 const GEMINI_MODEL = "gemini-2.0-flash";
 
+export interface Tally {
+  /** models voting the antibody is a false positive. */
+  invalidVotes: number;
+  /** models voting the antibody is a real threat. */
+  validVotes: number;
+  votes: Vote[];
+}
+
+/** Tally a panel of votes; abstentions count toward neither side. */
+export function tally(votes: Vote[]): Tally {
+  let invalidVotes = 0;
+  let validVotes = 0;
+  for (const v of votes) {
+    if (v.verdict === "valid") validVotes++;
+    else if (v.verdict === "invalid") invalidVotes++;
+  }
+  return { invalidVotes, validVotes, votes };
+}
+
 /** Normalize a model's raw JSON into a Vote; anything off-schema abstains. */
 function toVote(model: string, raw: unknown): Vote {
   const o = (raw ?? {}) as { verdict?: string; confidence?: number; reasoning?: string };
@@ -165,4 +184,13 @@ export function evaluateGemini(runtime: Runtime<Config>, bundle: string): Vote {
   } catch {
     return abstain(GEMINI_MODEL, "parse failure");
   }
+}
+
+/** Run the full diverse-model panel over the evidence bundle. */
+export function runJury(runtime: Runtime<Config>, bundle: string): Vote[] {
+  return [
+    evaluateClaude(runtime, bundle),
+    evaluateGpt(runtime, bundle),
+    evaluateGemini(runtime, bundle),
+  ];
 }

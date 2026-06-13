@@ -29,6 +29,7 @@ import {
   hasEncryptedContext,
 } from "./evidence";
 import { decryptAsOracle } from "./crypto";
+import { runJury, tally } from "./jury";
 import type { Hex32 } from "./cid";
 
 export const configSchema = z.object({
@@ -89,8 +90,16 @@ export const onVerdictRequested = (runtime: Runtime<Config>, log: EVMLog): strin
     runtime.log("no encrypted context (zero contextHash); jurying on public envelope");
   }
 
-  // (jury → tally → report wired in subsequent steps)
-  return `assembled bundle for antibodyId=${antibodyId}; ${bundle.length} bytes`;
+  // Step 4 + 5 — 3 diverse-model evaluations, then tally valid/invalid votes.
+  const votes = runJury(runtime, bundle);
+  const t = tally(votes);
+  const abstained = votes.length - t.validVotes - t.invalidVotes;
+  runtime.log(
+    `jury tally: validVotes=${t.validVotes} invalidVotes=${t.invalidVotes} abstained=${abstained}`,
+  );
+
+  // (report write wired in the next step)
+  return `tally validVotes=${t.validVotes} invalidVotes=${t.invalidVotes}`;
 };
 
 export function initWorkflow(config: Config) {
