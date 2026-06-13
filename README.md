@@ -52,18 +52,26 @@ immunity-cre-workflow/
 
 ```bash
 cd challenge-jury && bun install
-bun test                                          # round-trip byte-compat proof
-tsc --noEmit                                       # type check
+bun test                  # round-trip byte-compat proof (SDK encrypt → CRE decrypt)
+bunx tsc --noEmit         # type check
 
-# Full pipeline (testnet = simulation):
-./simulate.sh <VerdictRequested-tx-hash>
-# or:
-cre workflow simulate challenge-jury --target staging-settings \
-  --evm-tx-hash <tx> --evm-event-index 0 --trigger-index 0 --non-interactive
+cre workflow build challenge-jury --target staging-settings   # compile to WASM (green)
 ```
 
-Testnet has no `cre workflow deploy`; `cre workflow simulate` runs the full pipeline and
-`--broadcast` can write to Base Sepolia. A genuinely **attested** write needs a
-`CREVerdictReceiver` redeploy with the real KeystoneForwarder + workflow id/owner pins
-(the live receiver was deployed with forwarder = deployer EOA + zero pins) — that is a
-contracts-side follow-up.
+Full pipeline (testnet = simulation). First `cre login`, then populate `.env` (see
+`.env.example` — the three model keys, `ORACLE_PRIVATE_KEY`, and a funded
+`CRE_ETH_PRIVATE_KEY`), then run against a **real** `VerdictRequested` tx:
+
+```bash
+./simulate.sh <VerdictRequested-tx-hash>
+# expands to:
+cre workflow simulate challenge-jury --target staging-settings \
+  --broadcast --evm-tx-hash <tx> --evm-event-index 0 --trigger-index 0 \
+  --non-interactive --env .env
+```
+
+Testnet has no `cre workflow deploy`; `cre workflow simulate --broadcast` runs the full
+pipeline and attempts the on-chain write. A genuinely **attested/accepted** write needs the
+`CREVerdictReceiver` redeployed with the real KeystoneForwarder + workflow id/owner pins
+(the live receiver was deployed with forwarder = deployer EOA + zero pins) — a
+contracts-side follow-up, not this package's job.
