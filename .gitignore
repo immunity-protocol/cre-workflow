@@ -6,3 +6,4 @@ dist/
 .cre_build_tmp*
 .idea/
 .DS_Store
+.cre-auth/

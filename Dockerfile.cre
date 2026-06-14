@@ -1,0 +1,38 @@
+# Immunity CRE challenge-jury listener — containerized for fly.
+#
+# Ships the Linux `cre` CLI + the workflow + baked auth (.cre-auth → /root/.cre)
+# and runs the diverse-model jury in --listen mode: it watches Base Sepolia for
+# ChallengeManager.VerdictRequested, runs the 3-model panel in-TEE, and writes
+# the DON-signed verdict back through the CRE forwarder. Always-on worker.
+#
+# Build context is immunity-cre-workflow/ (COPY . below). node:20 base provides
+# the JS toolchain the cre compile step resolves the workflow deps against.
+FROM node:20-bookworm-slim
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates unzip \
+ && rm -rf /var/lib/apt/lists/*
+
+# bun — cre compiles TypeScript workflows to wasm with it.
+RUN curl -fsSL https://bun.sh/install | bash
+ENV PATH="/root/.bun/bin:${PATH}"
+
+# Linux cre CLI (glibc 2.35+ variant; bookworm is 2.36).
+ARG CRE_VERSION=v1.20.0
+RUN curl -fsSL -o /tmp/cre.tgz \
+      "https://github.com/smartcontractkit/cre-cli/releases/download/${CRE_VERSION}/cre_linux_amd64_ldd2-35.tar.gz" \
+ && tar -xzf /tmp/cre.tgz -C /tmp \
+ && mv /tmp/cre_*_linux_amd64 /usr/local/bin/cre \
+ && chmod +x /usr/local/bin/cre \
+ && rm -rf /tmp/cre.tgz
+
+WORKDIR /cre
+COPY . /cre/
+# Bake the DON auth into the cre home (HOME=/root for the root user).
+RUN mkdir -p /root/.cre \
+ && cp /cre/.cre-auth/cre.yaml /cre/.cre-auth/context.yaml /root/.cre/
+
+# Listen forever: fulfill every VerdictRequested as it lands on Base Sepolia.
+ENTRYPOINT ["cre", "workflow", "simulate", "challenge-jury", \
+            "--target", "staging-settings", "--broadcast", "--listen", \
+            "--trigger-index", "0", "--non-interactive", "--env", ".env"]

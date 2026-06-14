@@ -1,0 +1,13 @@
+app = 'immunity-cre'
+primary_region = 'yyz'
+
+[build]
+  dockerfile = 'Dockerfile.cre'
+
+# Worker — no inbound services. One always-on machine runs the jury listener.
+[[vm]]
+  size = 'shared-cpu-2x'
+  memory = '2048'
+
+[deploy]
+  strategy = 'immediate'
