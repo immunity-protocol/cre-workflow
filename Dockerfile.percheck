@@ -1,0 +1,33 @@
+# Immunity CRE per-check-verify listener — Tier-3 of the SDK's check().
+#
+# Same container recipe as Dockerfile.cre, but runs the SINGLE-model per-check
+# workflow that resolves NOVEL check() escalations: it watches
+# NovelVerification.VerificationRequested, runs the model in-TEE, and writes the
+# attested verdict back via NovelVerification.onReport — which is what lets a
+# novel injection MINT a SEMANTIC antibody live. Uses its own funded key
+# (.env.percheck) so it never collides on nonces with the challenge-jury box.
+FROM node:20-bookworm-slim
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates unzip \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSL https://bun.sh/install | bash
+ENV PATH="/root/.bun/bin:${PATH}"
+
+ARG CRE_VERSION=v1.20.0
+RUN curl -fsSL -o /tmp/cre.tgz \
+      "https://github.com/smartcontractkit/cre-cli/releases/download/${CRE_VERSION}/cre_linux_amd64_ldd2-35.tar.gz" \
+ && tar -xzf /tmp/cre.tgz -C /tmp \
+ && mv /tmp/cre_*_linux_amd64 /usr/local/bin/cre \
+ && chmod +x /usr/local/bin/cre \
+ && rm -rf /tmp/cre.tgz
+
+WORKDIR /cre
+COPY . /cre/
+RUN mkdir -p /root/.cre \
+ && cp /cre/.cre-auth/cre.yaml /cre/.cre-auth/context.yaml /root/.cre/
+
+ENTRYPOINT ["cre", "workflow", "simulate", "per-check-verify", \
+            "--target", "staging-settings", "--broadcast", "--listen", \
+            "--trigger-index", "0", "--non-interactive", "--env", ".env.percheck"]
