@@ -21,8 +21,8 @@
  *   reconstruct the Lighthouse CIDs (evidenceCid envelope + contextHash blob) →
  *   fetch + decrypt the action bundle in-TEE with the Vault DON oracle key →
  *   single injection-hardened classify via Confidential HTTP →
- *   writeReport abi.encode(bytes32 checkId, uint8 verdict, uint16 confidence, uint8 severity)
- *     → NovelVerification.onReport (via the KeystoneForwarder).
+ *   writeReport abi.encode(bytes32 checkId, uint8 verdict, uint16 confidence, uint8 severity,
+ *     uint8 abType, uint8 flavor, string marker) → NovelVerification.onReport (via forwarder).
  *
  * Testnet has no `cre workflow deploy`; `cre workflow simulate ... [--broadcast]`
  * runs the full pipeline and is the deliverable.
@@ -85,6 +85,22 @@ const VERDICT_CODE: Record<Verdict["verdict"], number> = {
   MALICIOUS: 2,
 };
 
+/** SDK AntibodyType ordering (matches the on-chain Result.abType + SDK enum). */
+const ABTYPE_CODE: Record<string, number> = {
+  ADDRESS: 0,
+  CALL_PATTERN: 1,
+  BYTECODE: 2,
+  GRAPH: 3,
+  SEMANTIC: 4,
+};
+
+/** SDK SemanticFlavor ordering (matches the on-chain Result.flavor + SDK enum). */
+const FLAVOR_CODE: Record<string, number> = {
+  COUNTERPARTY: 0,
+  MANIPULATION: 1,
+  PROMPT_INJECTION: 2,
+};
+
 /** CRE runtime may deliver protobuf bytes fields as base64 strings (JSON variant). */
 const toHex = (v: Uint8Array | string): `0x${string}` =>
   (typeof v === "string"
@@ -140,7 +156,9 @@ export const onVerificationRequested = (runtime: Runtime<Config>, log: EVMLog): 
   // Step 4 — single injection-hardened classify via Confidential HTTP.
   const verdict = analyze(runtime, bundle);
   runtime.log(
-    `verdict=${verdict.verdict} confidence=${verdict.confidence} severity=${verdict.severity}`,
+    `verdict=${verdict.verdict} confidence=${verdict.confidence} severity=${verdict.severity}` +
+      ` abType=${verdict.abType} flavor=${verdict.flavor}` +
+      (verdict.marker ? ` marker="${verdict.marker.slice(0, 60)}"` : ""),
   );
 
   // Step 5 — encode + write the attested report. The shape MUST match
@@ -154,18 +172,29 @@ export const onVerificationRequested = (runtime: Runtime<Config>, log: EVMLog): 
   if (!net) throw new Error(`network not found: ${runtime.config.chainSelectorName}`);
   const evm = new EVMClient(net.chainSelector.selector);
 
-  const report = encodeAbiParameters(parseAbiParameters("bytes32, uint8, uint16, uint8"), [
-    checkId,
-    VERDICT_CODE[verdict.verdict],
-    verdict.confidence,
-    verdict.severity,
-  ]);
+  const report = encodeAbiParameters(
+    parseAbiParameters("bytes32, uint8, uint16, uint8, uint8, uint8, string, string"),
+    [
+      checkId,
+      VERDICT_CODE[verdict.verdict],
+      verdict.confidence,
+      verdict.severity,
+      ABTYPE_CODE[verdict.abType] ?? ABTYPE_CODE.SEMANTIC,
+      FLAVOR_CODE[verdict.flavor] ?? FLAVOR_CODE.PROMPT_INJECTION,
+      verdict.marker ?? "",
+      // The model's rationale (ENShell-style), capped to keep the on-chain write
+      // bounded; becomes the minted antibody's reasonSummary.
+      (verdict.reasoning ?? "").slice(0, 280),
+    ],
+  );
   const signed = runtime.report(prepareReportRequest(report)).result();
   const write = evm
     .writeReport(runtime, {
       receiver: runtime.config.novelVerificationAddress as `0x${string}`,
       report: signed,
-      gasConfig: { gasLimit: "300000" },
+      // Higher than the marker-only path: onReport now SSTOREs two strings
+      // (marker + reasoning), so 300k runs out of gas mid-write.
+      gasConfig: { gasLimit: "1200000" },
     })
     .result();
   runtime.log(

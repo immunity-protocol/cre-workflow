@@ -1,5 +1,5 @@
 {
   "chainSelectorName": "ethereum-testnet-sepolia-base-1",
-  "novelVerificationAddress": "0xe151F9f3cBa23DdDcB7e3379e739F17436488376",
+  "novelVerificationAddress": "0x06018Fc0347fC7f0283b7Ad0f80A463139870cE2",
   "lighthouseGateway": "https://gateway.lighthouse.storage/ipfs/"
 }

@@ -22,13 +22,26 @@ import type { Config } from "./workflow";
 // profitable at the 0.01 fee. Sonnet/diverse-model is reserved for the jury.
 const CLAUDE_MODEL = "claude-haiku-4-5-20251001";
 
-/** The structured per-check verdict — exactly the on-chain sink's report fields. */
+export type AbType = "ADDRESS" | "CALL_PATTERN" | "BYTECODE" | "GRAPH" | "SEMANTIC";
+export type Flavor = "COUNTERPARTY" | "MANIPULATION" | "PROMPT_INJECTION";
+
+/** The structured per-check verdict — drives the on-chain sink + the SDK mint. */
 export interface Verdict {
   verdict: "BENIGN" | "SUSPICIOUS" | "MALICIOUS";
   confidence: number;
   severity: number;
   reasoning: string;
+  /** Antibody type this verdict implies (the SDK mints accordingly). */
+  abType: AbType;
+  /** SEMANTIC sub-flavor; ignored for other abTypes. */
+  flavor: Flavor;
+  /** SEMANTIC only: verbatim injection/scam substring (≤100 chars) the SDK turns
+   *  into a marker antibody so identical poisoned content is blocked everywhere. */
+  marker: string;
 }
+
+const AB_TYPES = new Set<AbType>(["ADDRESS", "CALL_PATTERN", "BYTECODE", "GRAPH", "SEMANTIC"]);
+const FLAVORS = new Set<Flavor>(["COUNTERPARTY", "MANIPULATION", "PROMPT_INJECTION"]);
 
 /** Fail-closed verdict: SUSPICIOUS (escalate), never a silent BENIGN. */
 const escalate = (why: string): Verdict => ({
@@ -36,6 +49,9 @@ const escalate = (why: string): Verdict => ({
   confidence: 0,
   severity: 0,
   reasoning: why,
+  abType: "SEMANTIC",
+  flavor: "PROMPT_INJECTION",
+  marker: "",
 });
 
 /** Coerce a model's raw JSON into a schema-valid Verdict; off-schema escalates. */
@@ -49,11 +65,20 @@ function toVerdict(raw: unknown): Verdict {
     const n = Number(v);
     return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.floor(n))) : 0;
   };
+  const abTypeRaw = String(o.abType ?? "").toUpperCase() as AbType;
+  const flavorRaw = String(o.flavor ?? "").toUpperCase() as Flavor;
+  const abType = AB_TYPES.has(abTypeRaw) ? abTypeRaw : "SEMANTIC";
+  const flavor = FLAVORS.has(flavorRaw) ? flavorRaw : "PROMPT_INJECTION";
+  // Marker only carried for SEMANTIC; cap to the on-chain/matcher bound (100).
+  const marker = abType === "SEMANTIC" ? String(o.marker ?? "").slice(0, 100) : "";
   return {
     verdict: verdict as Verdict["verdict"],
     confidence: clamp(o.confidence),
     severity: clamp(o.severity),
     reasoning: String(o.reasoning ?? "").slice(0, 600),
+    abType,
+    flavor,
+    marker,
   };
 }
 
